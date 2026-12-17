@@ -741,6 +741,103 @@ function buildDoc(){
   const css=$("app-css").textContent, js=$("app-js").textContent;
   const out={sample:state.sample,updated:new Date().toISOString(),sprites:state.sprites,notes:state.notes,tracks:state.tracks,artistInfo:state.artistInfo};
   const json=JSON.stringify(out).replace(/</g,"\\u003c");
-  return `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${RESET}</style></head><body><title>Top 2000 na 2000</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n<link rel="stylesheet" href="${FONTS}">\n<style id="app-css">${css}</style>\n<div id="root"></div>\n<script type="application/json" id="state">${json}<\/script>\n<script id="app-js">${js}<\/script>
+  return `<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${RESET}</style></head><body><title>Top 2000 na 2000</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n<link rel="stylesheet" href="${FONTS}">\n<style id="app-css">${css}</style>\n<div id="root"></div>\n<script type="application/json" id="state">${json}<\/script>\n<script id="app-js">${js}<\/script></body></html>`;
+}
+async function publish(){
+  if(!artifactNs||!dirty) return;
+  $("publish").disabled=true;$("publish").textContent="Publiceren…";
+  try{
+    await artifactNs.publish(buildDoc());
+    ss.del("t2n2-draft");dirty=false;
+    $("dirtyMsg").textContent="Gepubliceerd. Bezoekers zien nu de nieuwe versie.";
+  }catch(e){
+    const code=e&&e.code;
+    if(code==="conflict") $("dirtyMsg").textContent="Er stond intussen een nieuwere versie online. De pagina laadt opnieuw; je wijzigingen worden teruggezet zodat je opnieuw kunt publiceren.";
+    else if(code==="not_writer"||code==="not_granted"){canWrite=false;$("admin").hidden=true}
+    else if(code==="too_large") $("dirtyMsg").textContent="De lijst is te groot om in één keer te publiceren.";
+    else if(code==="rate_limited") $("dirtyMsg").textContent="Even te vaak gepubliceerd. Wacht een minuut en probeer het opnieuw.";
+    else $("dirtyMsg").textContent="Publiceren lukte niet ("+(code||"onbekende fout")+"). Probeer het opnieuw.";
+    $("publish").disabled=!dirty;
+  }
+  $("publish").textContent="Publiceer wijzigingen";
+}
+$("csv").addEventListener("change",e=>{
+  const f=e.target.files[0];if(!f)return;
+  f.text().then(txt=>{
+    try{const tr=importCSV(txt);state.tracks=tr;state.sample=false;state.importedDraft=true;ui.decade="all";ui.year="all";ui.artist=null;renderStats();render();markDirty();
+      $("dirtyMsg").textContent=`${tr.length} nummers ingeladen. Publiceer om ze voor bezoekers zichtbaar te maken. Nieuwe nummers krijgen pas een hoes als Claude die toevoegt.`}
+    catch(err){$("dirtyMsg").textContent="Dit bestand kon ik niet lezen. Gebruik een CSV met de kolommen 'Track Name' en 'Artist Name(s)'."}
+  });e.target.value="";
+});
+$("csvLabel").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("csv").click()}});
+$("publish").addEventListener("click",publish);
+
+/* ---------- events ---------- */
+function setView(v){ui.view=v;history.replaceState(null,"","#"+v);render();const tl=document.querySelector(".tabs");if(tl.getBoundingClientRect().top<0)tl.scrollIntoView()}
+document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(b){ui.back=null;setView(b.dataset.v)}});
+$("q").addEventListener("input",e=>{ui.q=e.target.value.trim();render()});
+$("decades").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;ui.decade=b.dataset.d;ui.year="all";render()});
+$("year").addEventListener("change",e=>{ui.year=e.target.value;if(ui.year!=="all")ui.decade="all";render()});
+$("lang").addEventListener("change",e=>{ui.lang=e.target.value;render()});
+function goBack(){const b=ui.back;ui.back=null;ui.dur=null;ui.hue=null;if(b.q){ui.q="";$("q").value=""}setView("stats");const el=document.getElementById(b.sec);if(el){const off=document.querySelector(".tools")?document.querySelector(".tools").getBoundingClientRect().height:0;window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY-off-12})}}
+$("active").addEventListener("click",e=>{if(e.target.closest("[data-back]")){goBack();return}const c=e.target.closest("[data-clear]");if(c){const k=c.dataset.clear;if(ui.back&&(k==="dur"||k==="hue")){goBack();return}if(k==="dur")ui.dur=null;else if(k==="hue")ui.hue=null;else ui.artist=null;render()}});
+document.addEventListener("click",e=>{
+  const wb=e.target.closest("[data-word]");
+  if(wb){ui.q=wb.dataset.word;$("q").value=ui.q;ui.back={sec:"st-woorden",q:1};setView("lijst");return}
+  const hb=e.target.closest("[data-hue]");
+  if(hb){ui.hue=hb.dataset.hue;ui.q="";$("q").value="";ui.back={sec:"st-kleuren"};setView("lijst");return}
+  const db=e.target.closest("[data-dur]");
+  if(db){ui.dur=db.dataset.dur.split("-").map(Number);ui.q="";$("q").value="";ui.back={sec:"st-lengte"};setView("lijst");return}
+  const item=e.target.closest(".item,[data-pos]");
+  if(item&&item.dataset.pos){openTrack(+item.dataset.pos);return}
+  if(e.target.closest("#shuffle")){renderCrate();return}
+  const ts=e.target.closest("#tipSend");
+  if(ts){const v=tipVals();
+    if(!v||!v.title||!v.artist){e.preventDefault();$("tipMsg").textContent="Vul zowel de titel als de artiest in.";return}
+    ts.href=tipHref(v.title,v.artist);
+    setTimeout(()=>{$("tipMsg").innerHTML="Bedankt! Je mailprogramma opent met een kant-en-klaar bericht. Druk daar nog op verzenden.<br>Opent er niets? Mail je tip dan naar "+TIP_TO+"."},50);return}
+  const yb=e.target.closest("[data-year]");
+  if(yb){const y=yb.dataset.year;const inStrip=!!yb.closest(".strip");
+    ui.year=(inStrip&&ui.year===y)?"all":y;ui.decade="all";ui.q="";$("q").value="";
+    if(!inStrip){closeDrawer();ui.view="jaren";history.replaceState(null,"","#jaren")}render();return}
+  const ab=e.target.closest("[data-artist]");
+  if(ab){ui.artist=ab.dataset.artist;ui.q="";$("q").value="";closeDrawer();ui.view="lijst";history.replaceState(null,"","#lijst");render();document.querySelector(".tabs").scrollIntoView();return}
+  if(e.target.closest("#close")||e.target.id==="scrim")closeDrawer();
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer()});
+document.addEventListener("click",e=>{
+  if(e.target.closest("#aboutBtn")){const d=$("about");if(d.showModal)d.showModal();else d.setAttribute("open","");return}
+  if(e.target.closest("#aboutClose")||e.target.id==="about"){const d=$("about");d.close?d.close():d.removeAttribute("open")}
+});
+document.addEventListener("submit",e=>{if(e.target.id==="tipForm"){e.preventDefault();$("tipSend").click()}});
+document.addEventListener("input",e=>{if(e.target.closest&&e.target.closest("#tipForm")){const v=tipVals();$("tipSend").href=tipHref(v.title,v.artist)}});
+$("jump").addEventListener("change",e=>{const n=+e.target.value;e.target.value="";if(!n)return;
+  const rows=[...document.querySelectorAll("#view li[id^='r']")];const el=rows.find(r=>+r.id.slice(1)>=n)||rows[rows.length-1];
+  if(el){const off=document.querySelector(".tools").getBoundingClientRect().height+8;window.scrollTo({top:el.getBoundingClientRect().top+window.scrollY-off,behavior:"smooth"});const b=el.querySelector("button");if(b)b.focus({preventScroll:true})}});
+function fromHash(){
+  const h=location.hash.slice(1);
+  const m=h.match(/^nr-(\d+)$/);
+  if(["lijst","jaren","artiesten","decennia","stats"].includes(h)){ui.view=h;render()}
+  else if(m){render();openTrack(+m[1])}
+}
+window.addEventListener("hashchange",fromHash);
+renderStats();renderCrate();render();fromHash();
+
+/* ---------- who may edit: only the owner ---------- */
+(async()=>{
+  if(!window.claude||!window.claude.use) return;
+  const [user,art]=await Promise.all([window.claude.use("user"),window.claude.use("artifact")]);
+  const owner=user?await user.isOwner():false;
+  if(!owner||!art) return;
+  canWrite=true;artifactNs=art;$("admin").hidden=false;
+  let draft=ss.get("t2n2-draft");
+  if(draft&&draft.base!==(state.updated||null)){ss.del("t2n2-draft");draft=null}
+  if(draft){state.notes=draft.notes||state.notes;if(draft.tracks){state.tracks=draft.tracks;state.sample=false;state.tracksEdited=true}markDirty();
+    $("dirtyMsg").textContent="Niet-gepubliceerde wijzigingen teruggezet. Publiceer ze om ze zichtbaar te maken."}
+  else $("dirtyMsg").textContent=state.sample?"Laad je playlist in als CSV om de voorbeeldlijst te vervangen.":"Alles is gepubliceerd.";
+  render();if(openPos!==null)openTrack(openPos);
+})();
+})();
+</script>
 </body>
 </html>
