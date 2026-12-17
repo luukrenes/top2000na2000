@@ -558,6 +558,20 @@ function hueOf(t){const h=hsl(t.dc||t.col);if(!h)return null;const[H,S,L]=h;
   if(L<0.14||(S<0.2&&L<0.3))return"zwart";if(L>0.88||(S<0.2&&L>0.72))return"wit";if(S<0.2)return"grijs";
   if((H>=15&&H<45)&&L<0.38)return"bruin";
   return H<15||H>=345?"rood":H<45?"oranje":H<70?"geel":H<170?"groen":H<255?"blauw":H<290?"paars":"roze"}
+function lab(hex){const n=parseInt(hex.slice(1),16);let[r,g,b]=[n>>16&255,n>>8&255,n&255].map(v=>{v/=255;return v>0.04045?((v+0.055)/1.055)**2.4:v/12.92});
+  let x=(r*0.4124+g*0.3576+b*0.1805)/0.95047,y=r*0.2126+g*0.7152+b*0.0722,z=(r*0.0193+g*0.1192+b*0.9505)/1.08883;
+  const f=t=>t>0.008856?Math.cbrt(t):7.787*t+16/116;x=f(x);y=f(y);z=f(z);return[116*y-16,500*(x-y),200*(y-z)]}
+function chainSort(arr){ // greedy nearest-neighbour chain in Lab, then 2-opt, so similar tiles end up side by side
+  const P=arr.map(o=>lab(o.c)),n=arr.length;if(n<3)return arr;
+  const d=(i,j)=>{const a=P[i],b=P[j];return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])};
+  let cur=0;for(let i=1;i<n;i++)if(P[i][0]<P[cur][0])cur=i;
+  const used=new Uint8Array(n),path=[cur];used[cur]=1;
+  for(let k=1;k<n;k++){let best=-1,bd=1e9;for(let j=0;j<n;j++)if(!used[j]){const dd=d(cur,j);if(dd<bd){bd=dd;best=j}}used[best]=1;path.push(best);cur=best}
+  for(let pass=0;pass<4;pass++){let imp=false;
+    for(let i=0;i<n-2;i++)for(let j=i+2;j<n-1;j++){const a=path[i],b=path[i+1],c=path[j],e=path[j+1];
+      if(d(a,c)+d(b,e)<d(a,b)+d(c,e)-0.01){let l=i+1,r=j;while(l<r){[path[l],path[r]]=[path[r],path[l]];l++;r--}imp=true}}
+    if(!imp)break}
+  return path.map(i=>arr[i])}
 function factCard(t,what){return `<button class="fc" data-pos="${t.pos}">${sleeve(t)}<span class="fc-t"><span class="fc-w">${esc(what)}</span><b>${esc(t.title)}</b><i>${esc(artistStr(t))}</i></span></button>`}
 function statsView(){
   const T=filtered({noSearch:true,noDur:true,noHue:true}); const N=T.length;
@@ -605,7 +619,7 @@ function statsView(){
   // hoeskleuren
   const order=Object.fromEntries(HUES.map((h,i)=>[h[0],i]));
   const cols=T.filter(t=>t.dc||t.col).map(t=>({t,c:t.dc||t.col,h:hsl(t.dc||t.col),g:hueOf(t)})).filter(o=>o.h&&o.g);
-  cols.sort((a,b)=>(order[a.g]-order[b.g])||(order[a.g]>=8?a.h[2]-b.h[2]:(a.h[0]-b.h[0])||(a.h[2]-b.h[2])));
+  {const byG={};cols.forEach(o=>(byG[o.g]=byG[o.g]||[]).push(o));cols.length=0;HUES.forEach(([k])=>{if(byG[k])cols.push(...chainSort(byG[k]))})}
   const hueN={}; cols.forEach(o=>hueN[o.g]=(hueN[o.g]||0)+1);
   const domHue=Object.entries(hueN).sort((a,b)=>b[1]-a[1])[0];
   const hmax=Math.max(...Object.values(hueN));
