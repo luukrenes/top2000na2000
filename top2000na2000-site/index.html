@@ -656,7 +656,7 @@ function statsView(){
   const dS=durs.map(d=>d/1000); const longest=T.filter(t=>t.duration).sort((a,b)=>b.duration-a.duration), bins=[];
   for(let a=90;a<420;a+=30)bins.push([a,a+30]); bins[0][0]=0; bins[bins.length-1][1]=1e9;
   html+=sec("lengte","Lengte van de nummers",`Een gemiddeld nummer duurt ${mmss(avgDur)}`,
-    hist(dS,bins,([a,b])=>b>1e8?`${Math.floor(a/60)}:${String(a%60).padStart(2,"0")}+`:a===0?`<${Math.floor(b/60)}:${String(b%60).padStart(2,"0")}`:`${Math.floor(a/60)}:${String(a%60).padStart(2,"0")}`,([a,b])=>`data-dur="${a}-${b}"`)+`<div class="fcs">${factCard(longest[0],"Langste · "+mmss(longest[0].duration))}${factCard(longest[longest.length-1],"Kortste · "+mmss(longest[longest.length-1].duration))}</div>`);
+    hist(dS,bins,([a,b])=>b>1e8?`${Math.floor(a/60)}:${String(a%60).padStart(2,"0")}+`:a===0?`<${Math.floor(b/60)}:${String(b%60).padStart(2,"0")}`:`${Math.floor(a/60)}:${String(a%60).padStart(2,"0")}`,([a,b])=>`data-dur="${a}-${b}"`)+`<div class="fcs">${factCard(longest[longest.length-1],"Kortste · "+mmss(longest[longest.length-1].duration))}${factCard(longest[0],"Langste · "+mmss(longest[0].duration))}</div>`);
   return `<div class="statsv">${html}</div>`;
 }
 
